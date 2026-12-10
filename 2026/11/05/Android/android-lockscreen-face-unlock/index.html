@@ -155,21 +155,26 @@
                         <a href="/">Home</a>
                     </li>
 
+                    <!-- 独立项目页：source/simo/index.html（skip_render 原样输出） -->
+                    <li>
+                        <a href="/simo/">Simo</a>
+                    </li>
+
                     
 
-                        
-                    
-
-                        
-                        <li>
-                            <a href="/about/">About</a>
-                        </li>
                         
                     
 
                         
                         <li>
                             <a href="/archives/">Archives</a>
+                        </li>
+                        
+                    
+
+                        
+                        <li>
+                            <a href="/about/">About</a>
                         </li>
                         
                     
@@ -235,8 +240,7 @@
                 <p>手机在桌上黑着屏。人走过来，前置相机认出他，屏幕亮，锁屏上出现一句问候，然后进桌面。</p>
 <p>听起来像一次人脸识别。难的是后面四段：怎么让相机在锁屏后继续跑，怎么让卡片出现在锁屏之上，怎么把屏幕点亮，怎么解除锁屏。每一段归不同的系统服务管，每一段都能单独失败。</p>
 <p>我在一台 Android 14 机器上把这条链路走通了，也被国产 ROM 打回三次。下面的日志、时间戳和常量都来自真机。设备是 iQOO Neo7 SE，Funtouch 14.1，targetSdk 34，识别栈是 Camera2 加 MLKit 加 TFLite。</p>
-<h2 id="先看全景">先看全景</h2>
-<p>一条链路五段。</p>
+<h2 id="先看全景">先看全景</h2><p>一条链路五段。</p>
 <p>常驻识别。前台服务加 Camera2。锁屏后相机会被停，事件流断流。</p>
 <p>在场判定。应用自己做去抖。做不好，咳嗽一声就被问候，或者永远不触发。</p>
 <p>锁屏可见。NotificationManager 的全屏 Intent。失败时只有一条通知，屏幕上什么都没有。</p>
@@ -244,20 +248,22 @@
 <p>解除锁屏。KeyguardManager。失败时卡片在，但还在锁屏后，进不了桌面。</p>
 <p>一次完整的时间线：</p>
 <figure class="highlight plain"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">相机(3Hz) → 在场判定 → 策略 → 先点亮屏幕(若灭) → 投递 → 可见回调 → 解锁</span><br><span class="line">                                      │</span><br><span class="line">                                      └─ 轮询 isInteractive + 稳定 250ms</span><br></pre></td></tr></table></figure>
-<h2 id="让相机在锁屏时也跑">让相机在锁屏时也跑</h2>
-<p>锁屏后普通后台进程会被冻结，相机句柄会被回收。唯一稳定的做法是带 <code>camera</code> 类型的前台服务。</p>
+
+<h2 id="让相机在锁屏时也跑">让相机在锁屏时也跑</h2><p>锁屏后普通后台进程会被冻结，相机句柄会被回收。唯一稳定的做法是带 <code>camera</code> 类型的前台服务。</p>
 <figure class="highlight xml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="tag">&lt;<span class="name">uses-permission</span> <span class="attr">android:name</span>=<span class="string">"android.permission.FOREGROUND_SERVICE"</span> /&gt;</span></span><br><span class="line"><span class="tag">&lt;<span class="name">uses-permission</span> <span class="attr">android:name</span>=<span class="string">"android.permission.FOREGROUND_SERVICE_CAMERA"</span> /&gt;</span></span><br><span class="line"></span><br><span class="line"><span class="tag">&lt;<span class="name">service</span> <span class="attr">android:name</span>=<span class="string">".presence.FaceService"</span></span></span><br><span class="line"><span class="tag">    <span class="attr">android:foregroundServiceType</span>=<span class="string">"camera"</span></span></span><br><span class="line"><span class="tag">    <span class="attr">android:exported</span>=<span class="string">"false"</span> /&gt;</span></span><br></pre></td></tr></table></figure>
+
 <p>Android 14 对 <code>camera</code> 类型的 FGS 加了一条很多人踩的规则：不能裸调 <code>startForeground</code>，必须在 eligible state 里启动，通常是 App 在前台，或者由可见操作触发。在 <code>Service.onCreate()</code> 里直接调，在系统拉起或后台场景会抛 <code>SecurityException</code> 当场崩溃。所以要把前台化抽成可重入的守卫，在 <code>onStartCommand</code> 和“注册人脸”这类必然来自可见界面的入口里调：</p>
 <figure class="highlight kotlin"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">private</span> <span class="function"><span class="keyword">fun</span> <span class="title">ensureCameraForeground</span><span class="params">()</span></span>: <span class="built_in">Boolean</span> = <span class="keyword">try</span> &#123;</span><br><span class="line">    startForeground(FGS_ID, buildNotification(), FOREGROUND_SERVICE_TYPE_CAMERA)</span><br><span class="line">    <span class="literal">true</span></span><br><span class="line">&#125; <span class="keyword">catch</span> (t: Throwable) &#123;</span><br><span class="line">    Log.e(TAG, <span class="string">"camera FGS start failed"</span>, t)   <span class="comment">// 不崩，交给上层提示</span></span><br><span class="line">    <span class="literal">false</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
-<p>识别栈不需要预览。<code>Camera2 + ImageReader(YUV_420_888)</code> 就能拿到原始帧，不创建 <code>TextureView</code>/<code>SurfaceView</code>，界面上什么都不出现。这是“常驻但无感”的前提。</p>
+
+<p>识别栈不需要预览。<code>Camera2 + ImageReader(YUV_420_888)</code> 就能拿到原始帧，不创建 <code>TextureView</code>&#x2F;<code>SurfaceView</code>，界面上什么都不出现。这是“常驻但无感”的前提。</p>
 <figure class="highlight plain"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">Camera2 ImageReader (YUV_420_888) → 节流 300ms/帧</span><br><span class="line">  → MLKit FaceDetector（只要 boundingBox）</span><br><span class="line">  → 裁剪缩放 112×112</span><br><span class="line">  → MobileFaceNet (TFLite) → 192 维 embedding</span><br><span class="line">  → 与已注册 embedding 求 L2 最近邻</span><br><span class="line">  → SharedFlow&lt;FaceResult&gt;(Hit / Miss / NoFace)</span><br></pre></td></tr></table></figure>
+
 <p>两个容易忽略的成本细节。</p>
 <p>MLKit 的 landmark、contour、classification 全关掉。业务只读 <code>boundingBox</code>，轮廓点云却会显著抬高单帧耗时和临时对象分配。</p>
 <p><code>CameraCharacteristics</code> 只取一次并缓存。传感器方向、镜头朝向、帧率档一辈子不变，但每帧 <code>getCameraCharacteristics()</code> 等于一次 binder 调用外加约 17.8KB 的 metadata 分配与拷贝。常开服务连续跑几小时，这类调用会把进程的映射条目堆到内核上限。</p>
 <p>常开相机最贵的不是推理，是帧本身。Camera2 每出一帧都会为 result metadata 分配约 16KB 原生缓冲，由 GC 延迟回收；30fps 常开时这是进程“映射条目”持续增长的主要来源之一。</p>
 <p>所以采集压到设备支持的最低固定帧率档（目标 10fps），处理侧再按 <code>intervalMs = 300</code> 节流，实际约 3Hz。代价是：你没有“出现”和“离开”事件，只有连续观测。这正是下一段要解决的事。</p>
-<h2 id="3hz-的流里没有出现">3Hz 的流里没有“出现”</h2>
-<p>事件流长这样：每 300ms 一帧，<code>Hit</code> 是认出了某人，<code>Miss</code> 是有脸但没匹配上，<code>NoFace</code> 是这帧没脸。没有出现，没有离开，没有多人。语义全得自己做。</p>
+<h2 id="3hz-的流里没有出现">3Hz 的流里没有“出现”</h2><p>事件流长这样：每 300ms 一帧，<code>Hit</code> 是认出了某人，<code>Miss</code> 是有脸但没匹配上，<code>NoFace</code> 是这帧没脸。没有出现，没有离开，没有多人。语义全得自己做。</p>
 <p>朴素的“看到脸就问候”在真机上坏得很惨：转头的瞬间、路过镜头的一帧、甚至一次误识别，都会触发全屏打扰。我的做法是一张很薄的时序状态机。</p>
 <p>同一 <code>faceKey</code> 连续至少 3 帧，首末跨度至少 900ms，才算到场。这挡的是单帧误识别，大约等于“站定一秒”。</p>
 <p>置信度 <code>1 - distance</code> 要过门槛，挡的是“陌生人被认成最近邻”。</p>
@@ -267,6 +273,7 @@
 <p>3s 内出现两个以上不同 <code>faceKey</code>，按多人处理，给中性文案或者跳过。</p>
 <p>它是个纯 Kotlin 类，不碰 Android API，所以能在 JVM 上直接跑时间序列单测：</p>
 <figure class="highlight kotlin"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="keyword">fun</span> <span class="title">onObservation</span><span class="params">(obs: <span class="type">FaceObservation</span>)</span></span>: List&lt;PresenceEvent&gt; &#123;</span><br><span class="line">    <span class="keyword">val</span> key = obs.faceKey ?: <span class="keyword">return</span> handleNoFace(obs.timestampMs)</span><br><span class="line">    <span class="keyword">if</span> (presentKey == <span class="literal">null</span>) <span class="keyword">return</span> handleCandidate(key, obs.confidence, obs.timestampMs)</span><br><span class="line">    <span class="keyword">if</span> (presentKey == key) &#123; lastSeenAtMs = obs.timestampMs; <span class="keyword">return</span> emptyList() &#125;</span><br><span class="line">    <span class="comment">// 出现了另一张脸，上一个还没到离开窗口 → 多人</span></span><br><span class="line">    <span class="keyword">return</span> handleCandidate(key, obs.confidence, obs.timestampMs, forceMulti = <span class="literal">true</span>)</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
 <p>喂一串带时间戳的观测，断言只在第 N 帧后产出 <code>Arrived</code>。这比真机复现便宜两个数量级。</p>
 <p>置信度门槛只能现场标定。最初设计写的是 <code>1 - distance ≥ 0.75</code>，翻译过来是 L2 距离 ≤ 0.25。但本机引擎实测同一个人的距离在 0.77 到 1.43 之间波动。按 0.75 的门槛，问候永远不会触发。</p>
 <p>问题在于这个引擎没有匹配阈值：库里只要有人，它就返回最近的那个，哪怕来的是陌生人。所以距离门槛是挡住陌生人的唯一信号，且强依赖模型与光照，只能现场标定。最终默认值定成 <code>minConfidence = -0.5</code>（距离 ≤1.5，比实测最大值 1.427 留一点余量），并且不做 0 到 1 截断。一旦把 1.4 和 2.0 都压成 0，门槛就失去意义。</p>
@@ -283,8 +290,7 @@
 <p>其余走 <code>Show(route)</code>。</p>
 <p>一个反直觉但重要的取舍：<code>decide()</code> 返回 <code>Show</code> 的瞬间就记账，冷却、频率、去重全落账，哪怕随后展示失败也不重试。</p>
 <p>因为 OEM 拦截往往不是偶发的。如果失败就回滚记账，人脸流每 300ms 一帧，会立刻形成“决策、失败、回滚、再决策”的重试风暴。宁可一次失败，等下一轮到场。</p>
-<h2 id="锁屏可见只有一条标准路">锁屏可见只有一条标准路</h2>
-<p>锁屏上放东西，Android 给了好几条路，能同时满足“点亮屏幕、覆盖锁屏、后台可用”的只有一条。</p>
+<h2 id="锁屏可见只有一条标准路">锁屏可见只有一条标准路</h2><p>锁屏上放东西，Android 给了好几条路，能同时满足“点亮屏幕、覆盖锁屏、后台可用”的只有一条。</p>
 <table>
 <thead>
 <tr>
@@ -295,8 +301,7 @@
 <th>结论</th>
 </tr>
 </thead>
-<tbody>
-<tr>
+<tbody><tr>
 <td>直接 <code>startActivity</code></td>
 <td>靠 <code>turnScreenOn</code></td>
 <td>可以</td>
@@ -331,24 +336,24 @@
 <td>可（豁免 BAL）</td>
 <td>兜底、最终形态</td>
 </tr>
-</tbody>
-</table>
+</tbody></table>
 <p>全屏 Intent 是系统替你把 Activity 放到锁屏之上并点亮屏幕，这正是闹钟和来电的机制。其他做法都在跟后台启动限制（BAL）和 OEM 自启动管理搏斗。</p>
 <p>Manifest：</p>
 <figure class="highlight xml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="tag">&lt;<span class="name">uses-permission</span> <span class="attr">android:name</span>=<span class="string">"android.permission.USE_FULL_SCREEN_INTENT"</span> /&gt;</span></span><br><span class="line"></span><br><span class="line"><span class="tag">&lt;<span class="name">activity</span></span></span><br><span class="line"><span class="tag">    <span class="attr">android:name</span>=<span class="string">".presence.PresenceActivity"</span></span></span><br><span class="line"><span class="tag">    <span class="attr">android:exported</span>=<span class="string">"false"</span></span></span><br><span class="line"><span class="tag">    <span class="attr">android:excludeFromRecents</span>=<span class="string">"true"</span></span></span><br><span class="line"><span class="tag">    <span class="attr">android:launchMode</span>=<span class="string">"singleTop"</span></span></span><br><span class="line"><span class="tag">    <span class="attr">android:showWhenLocked</span>=<span class="string">"true"</span></span></span><br><span class="line"><span class="tag">    <span class="attr">android:turnScreenOn</span>=<span class="string">"true"</span></span></span><br><span class="line"><span class="tag">    <span class="attr">android:taskAffinity</span>=<span class="string">"com.example.presence.card"</span></span></span><br><span class="line"><span class="tag">    <span class="attr">android:theme</span>=<span class="string">"@style/Theme.Presence.Card"</span> /&gt;</span></span><br></pre></td></tr></table></figure>
+
 <p>两个属性是踩坑后加的。</p>
 <p><code>taskAffinity</code> 要独立。与主界面共用任务栈时，解锁转场（<code>keyguardGoingAway</code>）会把主界面顶回前台，问候页被 pause 然后 destroy，表现是“卡片闪一下”。</p>
 <p>不要加 <code>noHistory</code>。熄屏拉起时 Activity 会被系统以 <code>sleep</code> 暂停，<code>noHistory</code> 立刻销毁它。同样的“闪一下”，但原因完全不同。这两个坑我是分开踩的，排查耗了一整晚。</p>
 <p>主题要透明且禁用预览窗口，否则锁屏上会先闪一个白底：</p>
 <figure class="highlight xml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="tag">&lt;<span class="name">style</span> <span class="attr">name</span>=<span class="string">"Theme.Presence.Card"</span> <span class="attr">parent</span>=<span class="string">"Theme.MaterialComponents.DayNight.NoActionBar"</span>&gt;</span><span class="undefined"></span></span><br><span class="line"><span class="xml">    <span class="tag">&lt;<span class="name">item</span> <span class="attr">name</span>=<span class="string">"android:windowIsTranslucent"</span>&gt;</span>true<span class="tag">&lt;/<span class="name">item</span>&gt;</span></span></span><br><span class="line"><span class="xml">    <span class="tag">&lt;<span class="name">item</span> <span class="attr">name</span>=<span class="string">"android:windowBackground"</span>&gt;</span>@android:color/transparent<span class="tag">&lt;/<span class="name">item</span>&gt;</span></span></span><br><span class="line"><span class="xml">    <span class="tag">&lt;<span class="name">item</span> <span class="attr">name</span>=<span class="string">"android:windowDisablePreview"</span>&gt;</span>true<span class="tag">&lt;/<span class="name">item</span>&gt;</span></span></span><br><span class="line"><span class="xml">    <span class="tag">&lt;<span class="name">item</span> <span class="attr">name</span>=<span class="string">"android:backgroundDimEnabled"</span>&gt;</span>false<span class="tag">&lt;/<span class="name">item</span>&gt;</span></span></span><br><span class="line"><span class="undefined"></span><span class="tag">&lt;/<span class="name">style</span>&gt;</span></span><br></pre></td></tr></table></figure>
+
 <p>全屏 Intent 必须挂在一条 notification 上，载体不合格，全屏也不会触发。</p>
 <p>channel 必须 <code>IMPORTANCE_HIGH</code>，低重要级不会触发全屏 Intent。</p>
 <p><code>setFullScreenIntent(pi, highPriority = true)</code> 的布尔参数是“高优先级”，不是“仅锁屏时全屏”。锁屏时系统直接拉起 Activity，亮屏时系统自行决定退化成 heads-up。这个行为由系统控制，应用管不了。</p>
 <p>PendingIntent 只加 <code>FLAG_ACTIVITY_NEW_TASK</code>。加 <code>CLEAR_TOP</code> 在独立任务栈下会制造“创建即结束、重启”竞态，实测纯负收益。</p>
 <p>Android 14 改了权限模型。Android 12 和 13 上，<code>USE_FULL_SCREEN_INTENT</code> 安装即授予。Android 14 起，只有以通话或闹钟为核心功能的应用默认获得。其他应用 <code>canUseFullScreenIntent()</code> 返回 <code>false</code>，全屏 Intent 降级成 heads-up，不点亮屏幕。用户可手动开启：<code>Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT</code>，带 <code>package:</code> Uri。部分 ROM 裁剪了该页，要回落到应用详情页。</p>
 <p>但这个 API 不可信。真机上它返回 <code>true</code>，系统投递时照样拒绝。所以它只能当提示，不能当路由依据。</p>
-<h2 id="亮屏不是加个-flag">亮屏不是加个 flag</h2>
-<p>点亮屏幕有两条路径。</p>
+<h2 id="亮屏不是加个-flag">亮屏不是加个 flag</h2><p>点亮屏幕有两条路径。</p>
 <p>一条是 Activity 自点亮，<code>setTurnScreenOn(true)</code>。由全屏 Intent 或 SAW 直启拉起时，系统侧点亮。</p>
 <p>一条是主动点亮，<code>SCREEN_BRIGHT_WAKE_LOCK or ACQUIRE_CAUSES_WAKEUP</code>。需要自己控制时机，比如先点亮再投递。</p>
 <p>第二条是关键细节：<code>ACQUIRE_CAUSES_WAKEUP</code> 才是让屏幕亮起来的部分，<code>SCREEN_BRIGHT_WAKE_LOCK</code> 只保证亮着的时候别暗。务必 <code>setReferenceCounted(false)</code>，即使某条异常路径漏了 <code>release()</code>，超时后系统也会自动收回。</p>
@@ -358,20 +363,22 @@
 <p>第三版以为是任务栈，加独立 <code>taskAffinity</code>，53ms，依然没用。</p>
 <p>真正的原因在事件日志里：</p>
 <figure class="highlight plain"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">wm_create_activity        PresenceActivity</span><br><span class="line">+4ms  wm_finish_activity  reason=app-request</span><br><span class="line">      wm_focused_root_task ... finish-top</span><br><span class="line">      wm_task_removed</span><br></pre></td></tr></table></figure>
+
 <p>Activity 记录刚创建，ROM 就以 <code>app-request</code> 的理由主动结束了它。客户端稍后跑的 <code>onCreate/onResume</code> 是一个已经被判死刑的实例。</p>
 <p>但在这之前还有个更基础的问题被它掩盖了：熄屏状态下投递。系统会在 Activity 创建后立刻用 <code>sleep</code> 暂停它（<code>wm_pause_activity ... sleep</code>），此时任何“stop 即销毁”的配置都会让卡片秒没。</p>
 <p>所以修复的第一步不是改生命周期，而是先点亮屏幕，等系统真的进入交互状态，再投递：</p>
 <figure class="highlight kotlin"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">private</span> suspend <span class="function"><span class="keyword">fun</span> <span class="title">ensureScreenOn</span><span class="params">(holdMs: <span class="type">Long</span>)</span></span> &#123;</span><br><span class="line">    <span class="keyword">if</span> (waker.isScreenInteractive()) <span class="keyword">return</span></span><br><span class="line">    <span class="keyword">if</span> (!waker.wakeFor(holdMs)) logger.error(<span class="string">"screen wake failed"</span>)</span><br><span class="line"></span><br><span class="line">    <span class="keyword">val</span> deadline = System.currentTimeMillis() + <span class="number">800</span>L</span><br><span class="line">    <span class="keyword">while</span> (!waker.isScreenInteractive() &amp;&amp; System.currentTimeMillis() &lt; deadline) &#123;</span><br><span class="line">        delay(<span class="number">50</span>L)</span><br><span class="line">    &#125;</span><br><span class="line">    delay(<span class="number">250</span>L)   <span class="comment">// 让窗口系统稳定，降低被 sleep 抢在创建之前的概率</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
 <p>三个数字都是真机调的。显示电源上电通常不到 500ms，所以 800ms 足够；再等 250ms 让窗口系统稳定。</p>
 <p>唤醒锁的释放交给定时器。如果唤醒锁跟着 Activity 的 <code>onDestroy</code> 释放，而 Activity 恰好被 ROM 提前杀掉，屏幕就会在卡片淡出过程中黑掉。所以“谁申请、谁定时释放”，与 Activity 生命周期解耦：申请时带“卡片时长加 1s”的余量，用协程定时释放。</p>
 <p>亮屏是不可逆的。普通应用没有 <code>DEVICE_POWER</code> 权限，无法主动熄屏。能做的只有：只申请有限期唤醒锁；卡片结束时移除 <code>FLAG_KEEP_SCREEN_ON</code>；接受“屏幕会亮到系统息屏超时”这个现实。</p>
 <p>这点在需求评审时就该讲明白，否则产品会以为你能“亮 3.5 秒然后自己黑掉”。</p>
-<h2 id="解锁的语义">解锁的语义</h2>
-<p><code>requestDismissKeyguard</code> 是唯一“正规”的解锁入口，但有三个容易漏的前提。</p>
+<h2 id="解锁的语义">解锁的语义</h2><p><code>requestDismissKeyguard</code> 是唯一“正规”的解锁入口，但有三个容易漏的前提。</p>
 <p>必须在 Activity 里调用，且该 Activity 已 <code>setShowWhenLocked(true)</code>。</p>
 <p>它不会绕过安全锁屏。设备有 PIN 或密码时，它会弹出系统凭据界面，盖住卡片。</p>
 <p>它是异步的，结果走 <code>KeyguardDismissCallback</code> 的三个回调。第三条意味着“调用了”不等于“解锁了”，必须等回调。</p>
 <figure class="highlight kotlin"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">private</span> <span class="function"><span class="keyword">fun</span> <span class="title">dismissKeyguardIfNeeded</span><span class="params">()</span></span> &#123;</span><br><span class="line">    <span class="keyword">if</span> (keyguardDismissed || isFinishing || isDestroyed) <span class="keyword">return</span></span><br><span class="line">    <span class="keyword">val</span> manager = keyguardManager ?: <span class="keyword">return</span></span><br><span class="line"></span><br><span class="line">    <span class="comment">// 有安全锁：只覆盖锁屏，绝不代用户验证</span></span><br><span class="line">    <span class="keyword">if</span> (manager.isDeviceSecure) &#123; log.keyguard(<span class="string">"skipped_secure"</span>); <span class="keyword">return</span> &#125;</span><br><span class="line">    <span class="keyword">if</span> (!manager.isKeyguardLocked || keyguardDismissRequested) <span class="keyword">return</span></span><br><span class="line"></span><br><span class="line">    keyguardDismissRequested = <span class="literal">true</span></span><br><span class="line">    manager.requestDismissKeyguard(<span class="keyword">this</span>, <span class="keyword">object</span> : KeyguardManager.KeyguardDismissCallback() &#123;</span><br><span class="line">        <span class="keyword">override</span> <span class="function"><span class="keyword">fun</span> <span class="title">onDismissSucceeded</span><span class="params">()</span></span> &#123; keyguardDismissed = <span class="literal">true</span>; log.keyguard(<span class="string">"dismissed"</span>) &#125;</span><br><span class="line">        <span class="keyword">override</span> <span class="function"><span class="keyword">fun</span> <span class="title">onDismissCancelled</span><span class="params">()</span></span> &#123; retryKeyguardOnce() &#125;</span><br><span class="line">        <span class="keyword">override</span> <span class="function"><span class="keyword">fun</span> <span class="title">onDismissError</span><span class="params">()</span></span>     &#123; retryKeyguardOnce() &#125;</span><br><span class="line">    &#125;)</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
 <p>按设备形态分叉。</p>
 <p>无屏幕锁，也就是滑动锁，自动解除，直接进桌面。</p>
 <p>有屏幕锁，不请求解除，只覆盖显示。卡片盖在锁屏上，仍需用户自行验证。</p>
@@ -379,52 +386,56 @@
 <p>“补试 1 次”是刻意的。解锁转场期间系统会短暂切换前台，第一次请求有概率被取消；但无限重试会变成“每 300ms 弹一次凭据界面”。</p>
 <p>不要用的东西：<code>disableKeyguard()</code>（API 13 起废弃，对安全锁无效）、<code>FLAG_DISMISS_KEYGUARD</code>（同上）、<code>DevicePolicyManager</code>（只有设备所有者或管理员可用）、任何“模拟输入密码”的路子（商店政策与用户信任都不允许）。</p>
 <p>边界要写进文档：普通应用能自动解开的，只有本来就没锁的设备。这句说清楚，后面所有预期都对得齐。</p>
-<h2 id="投递成功不等于用户看见">投递成功不等于用户看见</h2>
-<p>第一版真机测试：熄屏时认出人，只弹了一条通知，屏幕没亮，也没解锁。但应用日志写的是：</p>
+<h2 id="投递成功不等于用户看见">投递成功不等于用户看见</h2><p>第一版真机测试：熄屏时认出人，只弹了一条通知，屏幕没亮，也没解锁。但应用日志写的是：</p>
 <figure class="highlight"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">&#123;<span class="attr">"event"</span>:<span class="string">"decision"</span>,<span class="attr">"route"</span>:<span class="string">"FULL_SCREEN"</span>,<span class="attr">"screenOn"</span>:<span class="literal">false</span>,<span class="attr">"keyguard"</span>:<span class="literal">true</span>,<span class="attr">"fsi"</span>:<span class="literal">true</span>&#125;</span><br><span class="line">&#123;"event":"shown","via":"activity"&#125;          ← 假阳性</span><br></pre></td></tr></table></figure>
+
 <p>翻系统侧证据，时间线是这样的：</p>
 <figure class="highlight plain"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">09:40:18.840  decision route=FULL_SCREEN screenOn=false keyguard=true   应用日志</span><br><span class="line">09:40:18.848  appops USE_FULL_SCREEN_INTENT 记 Reject，mode=default      dumpsys appops</span><br><span class="line">09:40:18.849  应用记 shown via activity                                 应用日志</span><br><span class="line">09:40:19.119  SystemUI 收到 sysui_fullscreen_notification               logcat -b events</span><br><span class="line">09:40:29.113  通知因 setTimeoutAfter(10s) 消失                          同上</span><br><span class="line">09:41:45.764  屏幕才亮，用户手动点的                                     power_screen_state</span><br><span class="line">全量          finished 0 条；events 里没有任何 wm_create_activity        同上</span><br></pre></td></tr></table></figure>
+
 <p>API 说受支持，系统在 appops 层拒了，全屏 Intent 降级成普通通知。<code>notify()</code> 不抛异常，应用以为成功了。这还制造了一个死结：原来的路由只在 <code>fsi == false</code> 时才考虑兜底，而 API 恒返回 <code>true</code>，兜底永远走不到。</p>
 <p>除了 <code>canUseFullScreenIntent()</code>，还要读自己这条 appop 的真实模式。op 字符串是 <code>android:use_full_screen_intent</code>，<code>AppOpsManager</code> 没公开常量。</p>
 <figure class="highlight kotlin"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">private</span> <span class="function"><span class="keyword">fun</span> <span class="title">fsiAppOpMode</span><span class="params">()</span></span>: <span class="built_in">Int</span>? = <span class="keyword">try</span> &#123;</span><br><span class="line">    <span class="keyword">if</span> (Build.VERSION.SDK_INT &gt;= Build.VERSION_CODES.Q) &#123;</span><br><span class="line">        appOps.unsafeCheckOpNoThrow(<span class="string">"android:use_full_screen_intent"</span>, Process.myUid(), packageName)</span><br><span class="line">    &#125; <span class="keyword">else</span> &#123;</span><br><span class="line">        <span class="meta">@Suppress(<span class="meta-string">"DEPRECATION"</span>)</span></span><br><span class="line">        appOps.checkOpNoThrow(<span class="string">"android:use_full_screen_intent"</span>, Process.myUid(), packageName)</span><br><span class="line">    &#125;</span><br><span class="line">&#125; <span class="keyword">catch</span> (t: Throwable) &#123; <span class="literal">null</span> &#125;   <span class="comment">// ROM 裁剪了这个 op，读不到不影响主流程</span></span><br></pre></td></tr></table></figure>
+
 <p>把两者一起写进日志，状态行就变成：</p>
 <figure class="highlight plain"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">greet=on fsi=y/appop=default overlay=n screen=off keyguard=locked last=show:full_screen→failed</span><br></pre></td></tr></table></figure>
+
 <p><code>fsi=y/appop=default</code> 是最有用的诊断信号：API 说能用，系统说没批。</p>
 <p>真正的修复是把“投递”和“可见”拆开。投递接口返回结果对象，而不是布尔；Activity 的 <code>onResume</code> 或浮层 <code>addView</code> 成功时完成一个 <code>CompletableDeferred</code>：</p>
 <figure class="highlight kotlin"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="class"><span class="keyword">interface</span> <span class="title">Notifier</span> </span>&#123;</span><br><span class="line">    <span class="function"><span class="keyword">fun</span> <span class="title">post</span><span class="params">(text: <span class="type">String</span>, durationMs: <span class="type">Long</span>, withFsi: <span class="type">Boolean</span>)</span></span>: PostOutcome</span><br><span class="line">    <span class="function"><span class="keyword">fun</span> <span class="title">cancel</span><span class="params">()</span></span></span><br><span class="line">&#125;</span><br><span class="line"><span class="keyword">data</span> <span class="class"><span class="keyword">class</span> <span class="title">PostOutcome</span></span>(<span class="keyword">val</span> posted: <span class="built_in">Boolean</span>, <span class="keyword">val</span> appOpMode: <span class="built_in">Int</span>?)</span><br><span class="line"></span><br><span class="line"><span class="keyword">private</span> suspend <span class="function"><span class="keyword">fun</span> <span class="title">awaitVisible</span><span class="params">(waiter: <span class="type">CompletableDeferred</span>&lt;<span class="type">Unit</span>&gt;)</span></span>: <span class="built_in">Boolean</span> =</span><br><span class="line">    withTimeoutOrNull(ACK_TIMEOUT_MS) &#123; waiter.await() &#125; != <span class="literal">null</span></span><br></pre></td></tr></table></figure>
+
 <p>超时值定 2000ms，也是真机调的。最初写 1200ms，结果全屏 Intent 冷启动实测要 1.3s，成功被误判成失败，白白触发降级。这类超时值一定要留出“冷启动加低端机”的余量。</p>
 <p>有了可见性判定，降级才有意义。最终四级，每级只尝试一次，绝不回退：</p>
 <figure class="highlight plain"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">① 全屏 Intent ──posted──► awaitVisible(≤2000ms)</span><br><span class="line">     ├─ 可见 → 结束</span><br><span class="line">     └─ 超时 → 标记 fsiBroken（进程内）→ ②</span><br><span class="line">② SAW 豁免后台启动 → startActivity ── 可见 → 结束；否则 ③</span><br><span class="line">③ 唤醒锁 + 应用内浮层（宿主仍存活）</span><br><span class="line">④ 仅通知（显式标记 degraded）</span><br></pre></td></tr></table></figure>
+
 <p>几个要点。<code>fsiBroken</code> 只缓存在进程内，重启后重探一次，一次偶发失败不该永久废掉主通道。第 ② 级依赖 <code>Settings.canDrawOverlays()</code>，这里只用来豁免后台启动限制，不渲染常驻悬浮窗。降级前先 <code>cancel()</code> 掉载体通知，否则“通知加卡片”双显。</p>
 <p>可观测性不是多打点日志，而是事件契约。七类事件，单行 JSON：</p>
 <figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">&#123;<span class="attr">"event"</span>:<span class="string">"arrived"</span>,<span class="attr">"face"</span>:<span class="string">"船***"</span>,<span class="attr">"userId"</span>:<span class="string">"u-123"</span>,<span class="attr">"awayMs"</span>:<span class="number">1260000</span>,<span class="attr">"conf"</span>:<span class="number">0.91</span>&#125;</span><br><span class="line">&#123;<span class="attr">"event"</span>:<span class="string">"decision"</span>,<span class="attr">"route"</span>:<span class="string">"FULL_SCREEN"</span>,<span class="attr">"screenOn"</span>:<span class="literal">false</span>,<span class="attr">"keyguard"</span>:<span class="literal">true</span>,<span class="attr">"fsiApi"</span>:<span class="literal">true</span>,<span class="attr">"fsiBroken"</span>:<span class="literal">false</span>,<span class="attr">"overlay"</span>:<span class="literal">false</span>,<span class="attr">"hostVisible"</span>:<span class="literal">false</span>&#125;</span><br><span class="line">&#123;<span class="attr">"event"</span>:<span class="string">"posted"</span>,<span class="attr">"via"</span>:<span class="string">"full_screen"</span>,<span class="attr">"appOp"</span>:<span class="number">0</span>,<span class="attr">"ms"</span>:<span class="number">367</span>&#125;</span><br><span class="line">&#123;<span class="attr">"event"</span>:<span class="string">"visible"</span>,<span class="attr">"via"</span>:<span class="string">"full_screen"</span>,<span class="attr">"text"</span>:<span class="string">"回来啦，船长"</span>,<span class="attr">"ms"</span>:<span class="number">746</span>&#125;</span><br><span class="line">&#123;<span class="attr">"event"</span>:<span class="string">"keyguard"</span>,<span class="attr">"action"</span>:<span class="string">"dismissed"</span>,<span class="attr">"secure"</span>:<span class="literal">false</span>&#125;</span><br><span class="line">&#123;<span class="attr">"event"</span>:<span class="string">"finished"</span>,<span class="attr">"userDismissed"</span>:<span class="literal">false</span>&#125;</span><br></pre></td></tr></table></figure>
+
 <p><code>posted</code> 只表示通知已入队，不代表任何可见性。<code>visible</code> 才是成功信号，带 <code>via</code> 与延迟。<code>delivery_failed</code> 带 <code>stage</code>、<code>reason</code>、<code>elapsedMs</code>，能直接定位哪一级挂了。人脸标签脱敏，首字加 <code>***</code>，设备上不落图像。</p>
 <p>这套契约的价值是把“感觉不太灵”变成可查的数字。比如“卡片停留多久”，用 <code>finished - visible</code> 一减就知道，不必猜。</p>
-<h2 id="没解决的部分">没解决的部分</h2>
-<p>写技术文章容易只写成功路径。这件事真正值得记的是失败，以及为什么它还没解。</p>
+<h2 id="没解决的部分">没解决的部分</h2><p>写技术文章容易只写成功路径。这件事真正值得记的是失败，以及为什么它还没解。</p>
 <p>现象：<code>visible</code> 之后 49 到 68ms 卡片消失，事件日志显示 <code>wm_create_activity</code> 后 4ms 就是 <code>wm_finish_activity reason=app-request</code>，紧接着 <code>wm_focused_root_task ... finish-top</code>、<code>wm_task_removed</code>。客户端的 <code>onCreate/onResume</code> 甚至在记录销毁之后才跑（<code>TransactionExecutor: Skip pre-destroyed transaction</code>）。所以“上报可见”是成功的，卡片也确实渲染了，只是几十毫秒后就被抹掉。</p>
 <p>已排除的假设：<code>noHistory</code> 导致 stop 即销毁，已移除，无效；<code>onStop</code> 主动 <code>finish()</code>，已移除，无效；与主界面共用任务栈，改独立 <code>taskAffinity</code>，无效；<code>FLAG_ACTIVITY_CLEAR_TOP</code> 竞态，去掉，无效；熄屏 <code>sleep</code> 暂停，先亮屏已生效（pause 消失），仍被 finish。</p>
 <p>也就是说，这不是应用侧的配置问题，而是 ROM 的“顶层任务不可聚焦就 finish-top”策略。vivo 系还有独立的“后台弹出界面、应用启动管理”开关，很可能是同一拦截器的另一面。</p>
 <p>如果 Activity 通道就是救不回来，架构上要退一步：展示交给 <code>SYSTEM_ALERT_WINDOW</code> 系统级浮层，不受 Activity 生命周期影响，权限已授予；Activity 只做透明解锁，它唯一不可替代的能力就是 <code>requestDismissKeyguard</code>。</p>
 <p>代价是两部分要分别做可见性回报，收益是“卡片停留时长”终于可控。</p>
 <p>拆分之前我加了一个兜底：载体通知延迟 800ms 再取消，且 <code>onDestroy</code> 时移除该回调。卡片被提前销毁时，通知会留到 10s 超时，用户至少还能在通知栏看到那句问候。原则是：当一条通道不可靠时，别把体验全押在它身上。</p>
-<h2 id="前置相机只有一颗">前置相机只有一颗</h2>
-<p>还有一件和代码无关、但一定会撞上的事：前置相机只有一颗。</p>
+<h2 id="前置相机只有一颗">前置相机只有一颗</h2><p>还有一件和代码无关、但一定会撞上的事：前置相机只有一颗。</p>
 <p>系统的“人脸解锁”需要在前置相机上跑。你的常驻识别服务长期占用同一颗相机（<code>dumpsys media.camera</code> 里本进程一直是 active client）。结果是系统 facelock 拿不到相机，<code>lockscreen.options=enable_facelock</code> 开着也解不了锁。</p>
 <p>这不是 bug，是硬件资源冲突。可选的路只有三条。</p>
 <p>自己做识别加自己做解锁，让出相机给系统，改用系统回调，但有锁设备仍需验证。</p>
 <p>把相机让给系统，放弃常驻识别，只在亮屏时识别。</p>
 <p>分时复用，亮屏、锁屏切换时主动释放相机，复杂，切换有几百毫秒延迟。</p>
 <p>结论：别两边都要。要么你是“识别的主人”，要么你是“系统解锁的旁观者”。硬要并存，用户看到的就是“它有时候认得出我，有时候认不出”。</p>
-<h2 id="三种档位">三种档位</h2>
-<p>第一次做，建议直接从“中等”开始，但一定要把闭环一起做。没有闭环，你在真机上根本分不清“没生效”和“生效了但你没看见”。</p>
+<h2 id="三种档位">三种档位</h2><p>第一次做，建议直接从“中等”开始，但一定要把闭环一起做。没有闭环，你在真机上根本分不清“没生效”和“生效了但你没看见”。</p>
 <p>最小档：通知加全屏 Intent 加 <code>showWhenLocked</code>。能做到锁屏出现卡片、点亮屏幕。做不到自动解锁。</p>
 <p>中等档：上面加 <code>requestDismissKeyguard</code>，仅 <code>secure=false</code>。无锁设备直接进桌面。有锁设备仍需验证。</p>
 <p>完整档：上面加可见回调闭环、降级阶梯、自定义识别。各 ROM 尽量可用、可诊断。仍受 ROM 的 Activity 策略影响。</p>
-<h2 id="验收清单">验收清单</h2>
-<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 1) 锁屏形态：secure=false 才可能自动解锁</span></span><br><span class="line">adb shell dumpsys window policy | grep -A12 KeyguardServiceDelegate</span><br><span class="line"></span><br><span class="line"><span class="comment"># 2) 全屏 Intent / 悬浮窗的真实授权状态</span></span><br><span class="line">adb shell appops get com.example.app USE_FULL_SCREEN_INTENT</span><br><span class="line">adb shell appops get com.example.app SYSTEM_ALERT_WINDOW</span><br><span class="line"></span><br><span class="line"><span class="comment"># 3) 相机是否被本进程独占</span></span><br><span class="line">adb shell dumpsys media.camera | grep -A2 <span class="string">"Active Camera Clients"</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 4) 生命周期事件（关键证据都在这）</span></span><br><span class="line">adb logcat -b events -d | grep -E <span class="string">"wm_create_activity|wm_finish_activity|wm_pause_activity|sysui_fullscreen"</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 5) 应用侧事件</span></span><br><span class="line">adb shell <span class="string">"tail -20 /sdcard/Android/data/com.example.app/files/logs/presence.log"</span></span><br></pre></td></tr></table></figure>
+<h2 id="验收清单">验收清单</h2><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 1) 锁屏形态：secure=false 才可能自动解锁</span></span><br><span class="line">adb shell dumpsys window policy | grep -A12 KeyguardServiceDelegate</span><br><span class="line"></span><br><span class="line"><span class="comment"># 2) 全屏 Intent / 悬浮窗的真实授权状态</span></span><br><span class="line">adb shell appops get com.example.app USE_FULL_SCREEN_INTENT</span><br><span class="line">adb shell appops get com.example.app SYSTEM_ALERT_WINDOW</span><br><span class="line"></span><br><span class="line"><span class="comment"># 3) 相机是否被本进程独占</span></span><br><span class="line">adb shell dumpsys media.camera | grep -A2 <span class="string">"Active Camera Clients"</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 4) 生命周期事件（关键证据都在这）</span></span><br><span class="line">adb logcat -b events -d | grep -E <span class="string">"wm_create_activity|wm_finish_activity|wm_pause_activity|sysui_fullscreen"</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 5) 应用侧事件</span></span><br><span class="line">adb shell <span class="string">"tail -20 /sdcard/Android/data/com.example.app/files/logs/presence.log"</span></span><br></pre></td></tr></table></figure>
+
 <p>一次成功链路长这样（无锁设备）：</p>
 <figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">&#123;<span class="attr">"event"</span>:<span class="string">"decision"</span>,<span class="attr">"route"</span>:<span class="string">"FULL_SCREEN"</span>,<span class="attr">"screenOn"</span>:<span class="literal">false</span>,<span class="attr">"keyguard"</span>:<span class="literal">true</span>,<span class="attr">"fsi"</span>:<span class="literal">true</span>&#125;</span><br><span class="line">&#123;<span class="attr">"event"</span>:<span class="string">"posted"</span>,<span class="attr">"via"</span>:<span class="string">"full_screen"</span>,<span class="attr">"appOp"</span>:<span class="number">0</span>,<span class="attr">"ms"</span>:<span class="number">367</span>&#125;</span><br><span class="line">&#123;<span class="attr">"event"</span>:<span class="string">"visible"</span>,<span class="attr">"via"</span>:<span class="string">"full_screen"</span>,<span class="attr">"ms"</span>:<span class="number">746</span>&#125;</span><br><span class="line">&#123;<span class="attr">"event"</span>:<span class="string">"keyguard"</span>,<span class="attr">"action"</span>:<span class="string">"dismissed"</span>,<span class="attr">"secure"</span>:<span class="literal">false</span>&#125;</span><br><span class="line">&#123;<span class="attr">"event"</span>:<span class="string">"finished"</span>,<span class="attr">"userDismissed"</span>:<span class="literal">false</span>&#125;</span><br></pre></td></tr></table></figure>
+
 <p>判断标准不是“看到了卡片”，而是这五条同时成立。</p>
 <p><code>appops</code> 是 <code>allow</code>，不是 <code>default</code>。</p>
 <p><code>visible</code> 在 <code>posted</code> 之后 2000ms 内出现。</p>
@@ -432,8 +443,7 @@
 <p><code>finished - visible</code> 约 3500ms，卡片真的停留了。</p>
 <p><code>wm_finish_activity</code> 的 <code>reason</code> 不是你自己的代码。</p>
 <p>第 5 条就是我卡住的地方。前四条全绿，第五条永远指向 <code>app-request</code>。</p>
-<h2 id="最后">最后</h2>
-<p>人脸识别解决的是“知道是谁”。“看一眼就进桌面”真正难的是权限、时序和确认。</p>
+<h2 id="最后">最后</h2><p>人脸识别解决的是“知道是谁”。“看一眼就进桌面”真正难的是权限、时序和确认。</p>
 <p>锁屏可见只能靠全屏 Intent，它由系统代发，绕过后台启动限制。</p>
 <p>点亮屏幕要先于投递，否则 Activity 会被 <code>sleep</code> 抢在创建之前。</p>
 <p>解锁只在“本来就没锁”的设备上成立，有锁就必须让用户自己验证。</p>

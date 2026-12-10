@@ -129,21 +129,26 @@
                         <a href="/">Home</a>
                     </li>
 
+                    <!-- 独立项目页：source/simo/index.html（skip_render 原样输出） -->
+                    <li>
+                        <a href="/simo/">Simo</a>
+                    </li>
+
                     
 
-                        
-                    
-
-                        
-                        <li>
-                            <a href="/about/">About</a>
-                        </li>
                         
                     
 
                         
                         <li>
                             <a href="/archives/">Archives</a>
+                        </li>
+                        
+                    
+
+                        
+                        <li>
+                            <a href="/about/">About</a>
                         </li>
                         
                     
@@ -213,6 +218,70 @@
 
 <div class="post-preview">
 
+    <a href="/2010/01/01/0/OpenGL 绘制方式：仅VAO绘制三角形/">
+        <h2 class="post-title">
+            OpenGL 绘制方式：仅VAO绘制三角形
+        </h2>
+        <h3 class="post-subtitle">
+             "OpenGL 入门"
+        </h3>
+        <div class="post-content-preview">
+            OpenGL 绘制方式：仅VAO绘制三角形
+
+“OpenGL 入门”
+
+123456789101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869#include &lt;GL/glut.h&gt;void r......
+        </div>
+    </a>
+    
+        <p class="post-meta" style="margin: 10px 0;">
+            Posted by k2archer on
+            2010-01-01
+        </p>
+        <div class="tags">
+            
+              <a href="/tags/#OpenGL" title="OpenGL">OpenGL</a>
+            
+        </div>
+    
+
+</div>
+<hr>
+
+<div class="post-preview">
+
+    <a href="/2010/01/01/0/OpenCv 新手章/">
+        <h2 class="post-title">
+            OpenCV 手记
+        </h2>
+        <h3 class="post-subtitle">
+             "入门之路"
+        </h3>
+        <div class="post-content-preview">
+            OpenCV 新手章
+OpenCV 认识OpenCV 是一个视觉库，有着各种的通用工具算法。
+安装 OpenCV 开发库sudo apt-get install libopencv-dev
+实例(显示图片):
+12345678910111213141516171819202122232425262728#include &lt;opencv2/core/core.hpp&gt;#includ......
+        </div>
+    </a>
+    
+        <p class="post-meta" style="margin: 10px 0;">
+            Posted by k2archer on
+            2010-01-01
+        </p>
+        <div class="tags">
+            
+              <a href="/tags/#OpenCV" title="OpenCV">OpenCV</a>
+            
+        </div>
+    
+
+</div>
+<hr>
+
+<div class="post-preview">
+
     <a href="/2010/01/01/0/OpenGL 绘制方式：用顶点数组绘制三角形/">
         <h2 class="post-title">
             OpenGL 绘制方式：用顶点数组绘制三角形
@@ -246,79 +315,6 @@ OpenGL
 
 <div class="post-preview">
 
-    <a href="/2010/01/01/0/OpenCv 新手章/">
-        <h2 class="post-title">
-            OpenCV 手记
-        </h2>
-        <h3 class="post-subtitle">
-             "入门之路"
-        </h3>
-        <div class="post-content-preview">
-            OpenCV 新手章
-OpenCV 认识
-OpenCV 是一个视觉库，有着各种的通用工具算法。
-安装 OpenCV 开发库
-sudo apt-get install libopencv-dev
-实例(显示图片):
-12345678910111213141516171819202122232425262728#include &lt;opencv2/core/core.hpp&gt;#incl......
-        </div>
-    </a>
-    
-        <p class="post-meta" style="margin: 10px 0;">
-            Posted by k2archer on
-            2010-01-01
-        </p>
-        <div class="tags">
-            
-              <a href="/tags/#OpenCV" title="OpenCV">OpenCV</a>
-            
-        </div>
-    
-
-</div>
-<hr>
-
-<div class="post-preview">
-
-    <a href="/2010/01/01/0/OpenCV 手记/">
-        <h2 class="post-title">
-            OpenCV 手记
-        </h2>
-        <h3 class="post-subtitle">
-             "入门之路"
-        </h3>
-        <div class="post-content-preview">
-            OpenCV 手记
-
-“入门之路”
-
-图像基本概念
-
-图像通道 灰度图、三通道图、RGB色彩模式、四通道、alpha通道(透明度)
-Mat 基本图像容器
-
-Mat、CvMat、IplImage 都可以表示和显示图像。
-Mat类型则是C++版本的矩阵类型，侧重于计算，数学性较高，OpenCV 对 Mat 类型的计算进行了优化
-（CvArr 用作函数的参数，无论传入的是 CvMat 或 IplI......
-        </div>
-    </a>
-    
-        <p class="post-meta" style="margin: 10px 0;">
-            Posted by k2archer on
-            2010-01-01
-        </p>
-        <div class="tags">
-            
-              <a href="/tags/#OpenCV" title="OpenCV">OpenCV</a>
-            
-        </div>
-    
-
-</div>
-<hr>
-
-<div class="post-preview">
-
     <a href="/2010/01/01/0/PyCharm使用/">
         <h2 class="post-title">
             PyCharm使用
@@ -331,8 +327,7 @@ Mat类型则是C++版本的矩阵类型，侧重于计算，数学性较高，Op
 
 “Python IDE 入门”
 
-快捷键
-Ctrl+B 函数跳转 Declaration
+快捷键Ctrl+B 函数跳转 Declaration
 ...
         </div>
     </a>
@@ -467,12 +462,9 @@ sudo apt-get install fcitx-table-wubi
 
 “”
 
-MVVM 特性，解耦 UI 逻辑与业务逻辑，降低耦合度。
-Model 层不含 Android 类，只含数据处理逻辑，支持单元测试。
-ViewModel 层封装 UI 逻辑，也不含 Android 类，支持单元测试。
+MVVM 特性，解耦 UI 逻辑与业务逻辑，降低耦合度。Model 层不含 Android 类，只含数据处理逻辑，支持单元测试。ViewModel 层封装 UI 逻辑，也不含 Android 类，支持单元测试。
 ViewModel 需要绑定 Model， 支持替换 Model 数据源，
-为什么要测试？
-数据绑定使得 Bug 很难被定位调试。分层测试可以降低调......
+为什么要测试？数据绑定使得 Bug 很难被定位调试。分层测试可以降低调试难度......
         </div>
     </a>
     
@@ -537,17 +529,8 @@ Android 网络配置
             
 “修炼指南”
 
-基础:
-掌握 Java，理解设计模式，良好的编码习惯
-熟练 Google Guava | Apache Commons 等常用工具库
-熟练单元测试
-读过至少一个优秀的开源项目
-常见算法原理
-网络原理 socket|Http|SSL
-Android:
-熟悉自定义控件以及动画
-熟悉 okhttp Retrofit RxJava Dagger2 等常用第三方库
-熟悉常用的支付、推......
+基础:    掌握 Java，理解设计模式，良好的编码习惯    熟练 Google Guava | Apache Commons 等常用工具库    熟练单元测试    读过至少一个优秀的开源项目    常见算法原理    网络原理 socket|Http|SSL
+Android:    熟悉自定义控件以及动画    熟悉 okhttp Retrofit RxJava D......
         </div>
     </a>
     
@@ -631,11 +614,11 @@ Android:
             
         
             
-            <a href="/tags/#OpenGL" title="OpenGL" rel="5">OpenGL</a>
+            <a href="/tags/#OpenCV" title="OpenCV" rel="2">OpenCV</a>
             
         
             
-            <a href="/tags/#OpenCV" title="OpenCV" rel="2">OpenCV</a>
+            <a href="/tags/#OpenGL" title="OpenGL" rel="5">OpenGL</a>
             
         
             
@@ -707,19 +690,19 @@ Android:
             
         
             
+        
+            
+        
+            
+        
+            
+        
+            
+        
+            
+        
+            
             <a href="/tags/#me" title="me" rel="3">me</a>
-            
-        
-            
-        
-            
-        
-            
-        
-            
-        
-            
-        
             
         
             

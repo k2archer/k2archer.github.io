@@ -3,22 +3,29 @@
 
 
     <url>
+        <loc>https://k2archer.github.io/tags/me/</loc>
+        <lastmod>2026-11-25T12:40:00.000Z</lastmod>
+        <changefreq>weekly</changefreq>
+        <priority>0.2</priority>
+    </url>
+
+    <url>
         <loc>https://k2archer.github.io/tags/求职/</loc>
-        <lastmod>2026-11-25T11:29:03.067Z</lastmod>
+        <lastmod>2026-11-25T12:08:49.970Z</lastmod>
         <changefreq>weekly</changefreq>
         <priority>0.2</priority>
     </url>
 
     <url>
         <loc>https://k2archer.github.io/tags/Android-Wear/</loc>
-        <lastmod>2026-11-25T11:29:03.067Z</lastmod>
+        <lastmod>2026-11-25T12:08:49.970Z</lastmod>
         <changefreq>weekly</changefreq>
         <priority>0.2</priority>
     </url>
 
     <url>
         <loc>https://k2archer.github.io/tags/Android/</loc>
-        <lastmod>2026-11-25T11:29:03.067Z</lastmod>
+        <lastmod>2026-11-25T12:08:49.970Z</lastmod>
         <changefreq>weekly</changefreq>
         <priority>0.2</priority>
     </url>
@@ -362,13 +369,6 @@
     <url>
         <loc>https://k2archer.github.io/tags/串口/</loc>
         <lastmod>2026-11-09T06:40:00.000Z</lastmod>
-        <changefreq>weekly</changefreq>
-        <priority>0.2</priority>
-    </url>
-
-    <url>
-        <loc>https://k2archer.github.io/tags/me/</loc>
-        <lastmod>2026-11-05T05:34:39.638Z</lastmod>
         <changefreq>weekly</changefreq>
         <priority>0.2</priority>
     </url>
